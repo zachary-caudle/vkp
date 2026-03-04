@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vidking | Pro Console</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --glass: rgba(15, 23, 42, 0.95);
+            --glass-border: rgba(255, 255, 255, 0.08);
+            --primary: #6366f1;
+        }
+
+        body { 
+            font-family: 'Plus Jakarta Sans', sans-serif; 
+            background-color: #020617;
+            color: #f1f5f9;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        #app-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: -1;
+            background-size: cover;
+            background-position: center;
+            opacity: 0.15;
+            filter: blur(60px);
+            transition: opacity 1s ease, background-image 1s ease;
+        }
+
+        .glass-card {
+            background: var(--glass);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+        }
+
+        /* Theater Mode */
+        .theater-dim { transition: all 0.5s ease; opacity: 1; }
+        body.cinema-active .theater-dim {
+            opacity: 0.05;
+            filter: grayscale(1) brightness(0.5);
+            pointer-events: none;
+        }
+        
+        #exit-theater {
+            display: none;
+            position: fixed;
+            top: 1.5rem;
+            right: 1.5rem;
+            z-index: 100;
+        }
+        body.cinema-active #exit-theater { display: flex; }
+
+        /* Dropdowns */
+        select {
+            background-color: #0f172a;
+            color: white;
+            color-scheme: dark;
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 0.75rem;
+            padding: 0.5rem 2rem 0.5rem 1rem;
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236366f1' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+            background-position: right 0.75rem center;
+            background-repeat: no-repeat;
+            background-size: 1rem;
+        }
+
+        /* Loader */
+        #playerLoader {
+            position: absolute;
+            inset: 0;
+            z-index: 50;
+            background: #020617;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: opacity 0.5s ease, visibility 0.5s;
+            pointer-events: none;
+        }
+        #playerLoader.hidden { 
+            opacity: 0; 
+            visibility: hidden;
+        }
+
+        .custom-scroll { overflow-y: auto; }
+        .custom-scroll::-webkit-scrollbar { width: 4px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+
+        .loader-spin {
+            border: 2px solid rgba(255,255,255,0.1);
+            border-left-color: var(--primary);
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        @media (max-width: 1024px) {
+            body { overflow-y: auto; height: auto; }
+            main { flex-direction: column; overflow: visible; height: auto; }
+            aside { width: 100% !important; height: auto !important; min-height: 400px; }
+            #player-wrapper { height: auto; flex: none; }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="app-backdrop"></div>
+
+    <button id="exit-theater" onclick="toggleTheater()" class="bg-indigo-600 text-white px-6 py-2 rounded-full text-xs font-bold uppercase tracking-widest shadow-2xl items-center gap-2">
+        Exit Theater
+    </button>
+
+    <header class="theater-dim h-16 flex-shrink-0 flex items-center justify-between px-6 border-b border-white/5 bg-slate-950/60 backdrop-blur-xl z-50">
+        <h1 class="text-xl font-black tracking-tighter text-white">VIDKING<span class="text-indigo-500 italic">PRO</span></h1>
+        
+        <div class="flex items-center gap-4">
+            <button onclick="toggleTheater()" class="hidden md:flex text-[10px] font-bold uppercase tracking-widest text-slate-400 hover:text-white transition-colors items-center gap-2">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m12.728 0l-.707-.707M6.343 6.344l-.707-.707M12 8a4 4 0 100 8 4 4 0 000-8z" /></svg>
+                Dim Lights
+            </button>
+            <button onclick="toggleApiKey()" id="apiStatusBtn" class="text-[9px] font-bold border border-slate-700 px-3 py-1.5 rounded-full hover:bg-white/5 transition-all text-emerald-400 border-emerald-500/30">
+                API CONNECTED
+            </button>
+        </div>
+    </header>
+
+    <main class="flex-1 flex overflow-hidden p-4 lg:p-6 gap-6">
+        <section id="player-wrapper" class="flex-1 flex flex-col gap-4 min-w-0">
+            <div class="aspect-video lg:flex-1 glass-card rounded-[2rem] overflow-hidden bg-black shadow-2xl relative">
+                
+                <div id="playerLoader">
+                    <div class="loader-spin mb-4"></div>
+                    <p class="text-[10px] font-mono text-indigo-400 uppercase tracking-widest animate-pulse">Initializing Stream...</p>
+                </div>
+
+                <iframe id="vidkingPlayer" class="w-full h-full border-0 absolute inset-0 z-10" 
+                    allow="autoplay; fullscreen; picture-in-picture; encrypted-media; volume" 
+                    title="Vidking Player"></iframe>
+            </div>
+
+            <div class="theater-dim glass-card rounded-2xl p-4 flex flex-col md:flex-row items-center justify-between gap-4">
+                <div class="flex items-center gap-4 w-full md:w-auto">
+                    <div id="metaPoster" class="w-10 h-14 bg-slate-900 rounded bg-cover bg-center shrink-0 border border-white/10 flex items-center justify-center text-[9px] text-slate-700 font-bold">N/A</div>
+                    <div class="min-w-0">
+                        <h2 id="metaTitle" class="text-base font-bold text-white truncate leading-tight">Ready to Stream</h2>
+                        <div class="flex items-center gap-2 mt-1">
+                            <span id="metaYear" class="text-[10px] font-mono text-slate-500">----</span>
+                            <span id="metaType" class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-white/5">--</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="tvControls" class="hidden flex-1 justify-center w-full max-w-md">
+                    <div class="flex items-center gap-2 bg-slate-950 p-1.5 rounded-xl border border-white/5 w-full">
+                        <select id="seasonSelect" onchange="handleSeasonChange()" class="flex-shrink-0 text-xs font-bold cursor-pointer"></select>
+                        <select id="episodeSelect" onchange="handleEpisodeChange()" class="flex-1 text-xs font-mono cursor-pointer"></select>
+                        <button onclick="nextEpisode()" class="p-2 bg-indigo-600 rounded-lg hover:bg-indigo-500 transition-colors shadow-lg active:scale-95">
+                            <svg class="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path d="M9 5l7 7-7 7" /></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <button onclick="toggleFavorite()" id="favBtn" class="p-3 rounded-xl bg-white/5 text-slate-400 hover:text-pink-500 transition-all border border-transparent hover:border-pink-500/20">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+                </button>
+            </div>
+        </section>
+
+        <aside id="sidebar-wrapper" class="theater-dim flex flex-col gap-4 w-full lg:w-[350px] flex-shrink-0 lg:h-full">
+            <section class="glass-card rounded-[2rem] flex flex-col flex-1 min-h-0 overflow-hidden">
+                <div class="p-4 border-b border-white/5 bg-slate-900/30">
+                    <input id="searchInput" type="text" placeholder="Search title..." onkeyup="handleSearch(event)"
+                        class="w-full bg-slate-950 border border-slate-700/50 rounded-xl py-3 px-4 text-xs text-white focus:outline-none focus:border-indigo-500 transition-all mb-4">
+                    
+                    <div class="grid grid-cols-3 gap-1 p-1 bg-black/20 rounded-lg">
+                        <button onclick="switchTab('trending')" id="tab-trending" class="py-2 text-[9px] font-bold uppercase rounded bg-indigo-600 text-white shadow-lg transition-all">Trending</button>
+                        <button onclick="switchTab('history')" id="tab-history" class="py-2 text-[9px] font-bold uppercase rounded text-slate-500 hover:text-white transition-all">History</button>
+                        <button onclick="switchTab('favorites')" id="tab-favorites" class="py-2 text-[9px] font-bold uppercase rounded text-slate-500 hover:text-white transition-all">Favs</button>
+                    </div>
+                </div>
+
+                <div id="listArea" class="custom-scroll flex-1 p-2 space-y-1"></div>
+
+                <div class="p-4 bg-slate-900/40 border-t border-white/5">
+                    <div class="flex justify-between items-center text-[9px] font-bold uppercase text-slate-500 mb-3">
+                        <span>Theming</span>
+                        <div class="flex gap-1.5">
+                            <button onclick="setTheme('6366f1')" class="w-3.5 h-3.5 rounded-full bg-indigo-500 ring-1 ring-white/10"></button>
+                            <button onclick="setTheme('ef4444')" class="w-3.5 h-3.5 rounded-full bg-red-500 ring-1 ring-white/10"></button>
+                            <button onclick="setTheme('10b981')" class="w-3.5 h-3.5 rounded-full bg-emerald-500 ring-1 ring-white/10"></button>
+                            <button onclick="setTheme('facc15')" class="w-3.5 h-3.5 rounded-full bg-yellow-400 ring-1 ring-white/10"></button>
+                            <button onclick="setTheme('a855f7')" class="w-3.5 h-3.5 rounded-full bg-purple-500 ring-1 ring-white/10"></button>
+                            <button onclick="setTheme('ec4899')" class="w-3.5 h-3.5 rounded-full bg-pink-500 ring-1 ring-white/10"></button>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between text-[9px] font-bold uppercase text-slate-500">
+                        <span>Autoplay</span>
+                        <input type="checkbox" id="autoplayToggle" checked class="accent-indigo-500 cursor-pointer">
+                    </div>
+                </div>
+            </section>
+        </aside>
+    </main>
+
+    <div id="apiKeyModal" class="hidden fixed inset-0 z-[100] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-6">
+        <div class="w-full max-w-sm glass-card p-8 rounded-3xl text-center shadow-2xl">
+            <h3 class="text-base font-bold text-white mb-2">Connect TMDB</h3>
+            <p class="text-xs text-slate-500 mb-6">Enter API Key for search & metadata.</p>
+            <input id="tmdbApiKey" type="text" placeholder="Paste v3 API Key..." class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-xs text-white mb-4 focus:outline-none focus:border-indigo-500 font-mono">
+            <div class="flex gap-2">
+                <button onclick="saveApiKey()" class="flex-1 bg-indigo-600 py-3 rounded-xl text-xs font-bold text-white hover:bg-indigo-500 transition-all">SAVE KEY</button>
+                <button onclick="toggleApiKey()" class="px-6 bg-slate-800 py-3 rounded-xl text-xs font-bold text-white">CANCEL</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+    const state = {
+        apiKey: localStorage.getItem('tmdb_api_key') || '1e525787e9ca10d5aea350947aab4d62',
+        activeTab: 'trending',
+        currentMedia: null,
+        tvState: { season: 1, episode: 1, seasons: [], episodes: [] },
+        theme: '6366f1',
+        history: JSON.parse(localStorage.getItem('vk_history') || '[]'),
+        favorites: JSON.parse(localStorage.getItem('vk_favorites') || '[]'),
+        progress: JSON.parse(localStorage.getItem('vk_progress') || '{}')
+    };
+
+    document.addEventListener('DOMContentLoaded', () => {
+        updateApiUI();
+        loadTab('trending');
+    });
+
+    function toggleTheater() { document.body.classList.toggle('cinema-active'); }
+    function updateApiUI() {
+        const btn = document.getElementById('apiStatusBtn');
+        btn.innerText = "API CONNECTED";
+        btn.style.color = "#10b981";
+    }
+
+    function toggleApiKey() {
+        const m = document.getElementById('apiKeyModal');
+        if(m.classList.contains('hidden')) document.getElementById('tmdbApiKey').value = state.apiKey;
+        m.classList.toggle('hidden');
+    }
+
+    function saveApiKey() {
+        const key = document.getElementById('tmdbApiKey').value.trim();
+        if(key) {
+            state.apiKey = key;
+            localStorage.setItem('tmdb_api_key', key);
+            toggleApiKey();
+            loadTab('trending');
+        }
+    }
+
+    function switchTab(tab) {
+        state.activeTab = tab;
+        ['trending', 'history', 'favorites'].forEach(t => {
+            document.getElementById(`tab-${t}`).className = t === tab 
+                ? "py-2 text-[9px] font-bold uppercase rounded bg-indigo-600 text-white shadow-lg transition-all" 
+                : "py-2 text-[9px] font-bold uppercase rounded text-slate-500 hover:text-white transition-all";
+        });
+        loadTab(tab);
+    }
+
+    async function loadTab(tab) {
+        const list = document.getElementById('listArea');
+        list.innerHTML = '<div class="flex justify-center py-10"><div class="loader-spin"></div></div>';
+        try {
+            let items = (tab === 'trending') ? 
+                (await (await fetch(`https://api.themoviedb.org/3/trending/all/day?api_key=${state.apiKey}`)).json()).results.filter(i => i.media_type !== 'person') : 
+                state[tab];
+            renderList(items);
+        } catch(e) { list.innerHTML = `<p class="text-center text-[10px] text-slate-500 py-10 uppercase">Error Loading</p>`; }
+    }
+
+    function renderList(items) {
+        const list = document.getElementById('listArea');
+        list.innerHTML = items.length ? '' : '<p class="text-center text-[10px] text-slate-600 py-10 uppercase tracking-widest">No Items</p>';
+        items.forEach(item => {
+            const div = document.createElement('div');
+            const title = item.title || item.name;
+            const year = (item.release_date || item.first_air_date || '----').split('-')[0];
+            const type = item.media_type || item.type || 'movie';
+            const poster = item.poster_path ? `https://image.tmdb.org/t/p/w92${item.poster_path}` : '';
+            div.className = "flex items-center gap-3 p-2 rounded-xl hover:bg-white/5 cursor-pointer transition-all border border-transparent hover:border-white/5 group";
+            div.innerHTML = `
+                <div class="w-9 h-14 bg-slate-800 rounded bg-cover bg-center shrink-0 shadow" style="background-image: url('${poster}')"></div>
+                <div class="min-w-0 flex-1">
+                    <h4 class="text-xs font-bold text-slate-300 truncate group-hover:text-white transition-colors">${title}</h4>
+                    <span class="text-[9px] font-mono text-slate-600 uppercase">${type} • ${year}</span>
+                </div>`;
+            div.onclick = () => loadMedia(item);
+            list.appendChild(div);
+        });
+    }
+
+    let searchTimer;
+    function handleSearch(e) {
+        clearTimeout(searchTimer);
+        const q = e.target.value.trim();
+        if(!q) { loadTab(state.activeTab); return; }
+        searchTimer = setTimeout(async () => {
+            const res = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=${state.apiKey}&query=${encodeURIComponent(q)}`);
+            const json = await res.json();
+            renderList(json.results.filter(i => i.media_type !== 'person'));
+        }, 500);
+    }
+
+    async function loadMedia(item) {
+        const mediaObj = {
+            id: item.id,
+            title: item.title || item.name,
+            type: item.media_type || item.type || 'movie',
+            poster_path: item.poster_path,
+            backdrop_path: item.backdrop_path,
+            release_date: item.release_date,
+            first_air_date: item.first_air_date
+        };
+        state.currentMedia = mediaObj;
+        document.getElementById('metaTitle').innerText = mediaObj.title;
+        document.getElementById('metaYear').innerText = (mediaObj.release_date || mediaObj.first_air_date || '----').split('-')[0];
+        document.getElementById('metaType').innerText = mediaObj.type.toUpperCase();
+        document.getElementById('metaPoster').style.backgroundImage = mediaObj.poster_path ? `url('https://image.tmdb.org/t/p/w200${mediaObj.poster_path}')` : 'none';
+        if(mediaObj.backdrop_path) document.getElementById('app-backdrop').style.backgroundImage = `url('https://image.tmdb.org/t/p/original${mediaObj.backdrop_path}')`;
+
+        addToHistory(mediaObj);
+        updateFavIcon();
+
+        if(mediaObj.type === 'tv') {
+            document.getElementById('tvControls').classList.replace('hidden', 'flex');
+            // Check for saved progress
+            const lastWatch = state.progress[mediaObj.id] || { s: 1, e: 1 };
+            await initTV(mediaObj.id, lastWatch.s, lastWatch.e);
+        } else {
+            document.getElementById('tvControls').classList.replace('flex', 'hidden');
+            loadPlayer(mediaObj.id, 'movie');
+        }
+    }
+
+    async function initTV(id, startS = 1, startE = 1) {
+        const data = await (await fetch(`https://api.themoviedb.org/3/tv/${id}?api_key=${state.apiKey}`)).json();
+        state.tvState.seasons = data.seasons ? data.seasons.filter(s => s.season_number > 0) : [];
+        document.getElementById('seasonSelect').innerHTML = state.tvState.seasons.map(s => `<option value="${s.season_number}">Season ${s.season_number}</option>`).join('');
+        document.getElementById('seasonSelect').value = startS;
+        await loadSeason(startS, startE);
+    }
+
+    async function loadSeason(num, startE = 1) {
+        const data = await (await fetch(`https://api.themoviedb.org/3/tv/${state.currentMedia.id}/season/${num}?api_key=${state.apiKey}`)).json();
+        state.tvState.episodes = data.episodes;
+        document.getElementById('episodeSelect').innerHTML = data.episodes.map(e => `<option value="${e.episode_number}">E${e.episode_number}: ${e.name.substring(0, 30)}</option>`).join('');
+        
+        state.tvState.season = num;
+        state.tvState.episode = startE;
+        document.getElementById('episodeSelect').value = startE;
+        
+        loadPlayer(state.currentMedia.id, 'tv', num, startE);
+    }
+
+    function handleSeasonChange() { loadSeason(parseInt(document.getElementById('seasonSelect').value)); }
+    function handleEpisodeChange() { 
+        state.tvState.episode = parseInt(document.getElementById('episodeSelect').value);
+        saveProgress();
+        loadPlayer(state.currentMedia.id, 'tv', state.tvState.season, state.tvState.episode); 
+    }
+
+    function saveProgress() {
+        if (!state.currentMedia || state.currentMedia.type !== 'tv') return;
+        state.progress[state.currentMedia.id] = { s: state.tvState.season, e: state.tvState.episode };
+        localStorage.setItem('vk_progress', JSON.stringify(state.progress));
+    }
+
+    function nextEpisode() {
+        if(state.tvState.episode < state.tvState.episodes.length) {
+            state.tvState.episode++;
+            document.getElementById('episodeSelect').value = state.tvState.episode;
+            saveProgress();
+            loadPlayer(state.currentMedia.id, 'tv', state.tvState.season, state.tvState.episode);
+        } else alert("End of Season");
+    }
+
+    function loadPlayer(id, type, s=1, e=1, silent=false) {
+        const loader = document.getElementById('playerLoader');
+        if(!silent) loader.classList.remove('hidden');
+
+        const auto = document.getElementById('autoplayToggle').checked ? 1 : 0;
+        let url = `https://www.vidking.net/embed/${type}/${id}/${type === 'tv' ? s + '/' + e : ''}?color=${state.theme}&autoplay=${auto}`;
+        
+        const frame = document.getElementById('vidkingPlayer');
+        frame.src = url;
+
+        clearTimeout(window.loaderTimeout);
+        window.loaderTimeout = setTimeout(() => loader.classList.add('hidden'), 3500);
+        frame.onload = () => { setTimeout(() => loader.classList.add('hidden'), 500); };
+    }
+
+    function setTheme(hex) {
+        state.theme = hex;
+        if(state.currentMedia) loadPlayer(state.currentMedia.id, state.currentMedia.type, state.tvState.season, state.tvState.episode, true);
+    }
+
+    function addToHistory(item) {
+        state.history = [item, ...state.history.filter(i => i.id !== item.id)].slice(0, 20);
+        localStorage.setItem('vk_history', JSON.stringify(state.history));
+    }
+    function toggleFavorite() {
+        if(!state.currentMedia) return;
+        const exists = state.favorites.some(i => i.id === state.currentMedia.id);
+        if(exists) state.favorites = state.favorites.filter(i => i.id !== state.currentMedia.id);
+        else state.favorites.unshift(state.currentMedia);
+        localStorage.setItem('vk_favorites', JSON.stringify(state.favorites));
+        updateFavIcon();
+        if(state.activeTab === 'favorites') renderList(state.favorites);
+    }
+    function updateFavIcon() {
+        const isFav = state.currentMedia && state.favorites.some(i => i.id === state.currentMedia.id);
+        document.getElementById('favBtn').innerHTML = `<svg class="w-5 h-5 ${isFav ? 'text-pink-500 fill-current' : 'text-slate-400'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>`;
+    }
+</script>
+</body>
+</html>
